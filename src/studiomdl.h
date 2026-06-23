@@ -341,7 +341,8 @@ typedef struct s_model_s
 } s_model_t;
 
 EXTERN	int nummodels;
-EXTERN	s_model_t *model[MAXSTUDIOMODELS];
+#define MAXSTUDIOMODELS_TOTAL	(MAXSTUDIOBODYPARTS * MAXSTUDIOMODELS)
+EXTERN	s_model_t *model[MAXSTUDIOMODELS_TOTAL];
 EXTERN	vec3_t adjust;
 EXTERN	vec3_t defaultadjust;
 

@@ -52,8 +52,8 @@ Studio models are position independent, so the cache manager can move them.
 #define MAXSTUDIOSEQUENCES		256	// total animation sequences
 #define MAXSTUDIOSKINS		256	// total textures
 #define MAXSTUDIOSRCBONES		512	// bones allowed at source movement
-#define MAXSTUDIOBONES		128	// total bones actually used
-#define MAXSTUDIOMODELS		32	// sub-models per model
+#define MAXSTUDIOBONES		256	// compiler output bone limit; stock runtime remains safest at 128
+#define MAXSTUDIOMODELS		256	// sub-models per bodypart; viewmodel body is still byte-sized
 #define MAXSTUDIOBODYPARTS		32	// body parts per submodel
 #define MAXSTUDIOGROUPS		16	// sequence groups (e.g. barney01.mdl, barney02.mdl, e.t.c)
 #define MAXSTUDIOANIMATIONS		512	// max frames per sequence

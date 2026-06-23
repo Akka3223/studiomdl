@@ -351,11 +351,21 @@ void SimplifyModel (void)
 	int n, m, q;
 	vec3_t			*defaultpos[MAXSTUDIOSRCBONES];
 	vec3_t			*defaultrot[MAXSTUDIOSRCBONES];
+	char			bone_source_model[MAXSTUDIOSRCBONES][64];
+	int				bone_source_local[MAXSTUDIOSRCBONES];
+	int				bone_ref_models[MAXSTUDIOSRCBONES];
 	int				iError = 0;
 
 	OptimizeAnimations( );
 	ExtractMotion( );
 	MakeTransitions( );
+
+	for (i = 0; i < MAXSTUDIOSRCBONES; i++)
+	{
+		bone_source_model[i][0] = '\0';
+		bone_source_local[i] = -1;
+		bone_ref_models[i] = 0;
+	}
 
 	// find used bones
 	for (i = 0; i < nummodels; i++)
@@ -434,6 +444,8 @@ void SimplifyModel (void)
 					}
 					VectorCopy( model[i]->skeleton[j].pos, bonetable[k].pos );
 					VectorCopy( model[i]->skeleton[j].rot, bonetable[k].rot );
+					strcpyn( bone_source_model[k], model[i]->name );
+					bone_source_local[k] = j;
 					numbones++;
 				}
 				else
@@ -454,6 +466,7 @@ void SimplifyModel (void)
 						iError++;
 					}
 				}
+				bone_ref_models[k]++;
 				model[i]->bonemap[j] = k;
 				model[i]->boneimap[k] = j;
 			}
@@ -465,9 +478,50 @@ void SimplifyModel (void)
 		exit( 1 );
 	}
 
-	if (numbones >= MAXSTUDIOBONES)
+	printf("bone merge: kept %d bones from %d reference model(s)%s\n",
+		numbones,
+		nummodels,
+		keep_all_bones ? " (keep all bones enabled)" : "");
+
+	if (numbones > 128)
 	{
-		Error( "Too many bones used in model, used %d, max %d\n", numbones, MAXSTUDIOBONES );
+		int start = 128 - 8;
+		int stop = numbones;
+
+		if (start < 0)
+		{
+			start = 0;
+		}
+		if (stop > 128 + 24)
+		{
+			stop = 128 + 24;
+		}
+
+		printf("\nBone budget report: used %d, stock runtime-safe max 128, compiler max %d\n", numbones, MAXSTUDIOBONES);
+		printf("Showing bones around and above the stock runtime-safe limit. Check for duplicate/helper chains that can be renamed, baked, or removed.\n");
+		for (i = start; i < stop; i++)
+		{
+			printf("  %3d %-31s parent=%-31s first_model=%s local=%d model_refs=%d%s\n",
+				i,
+				bonetable[i].name,
+				(bonetable[i].parent >= 0) ? bonetable[bonetable[i].parent].name : "ROOT",
+				bone_source_model[i],
+				bone_source_local[i],
+				bone_ref_models[i],
+				(i >= 128) ? " OVER_STOCK" : "");
+		}
+		if (stop < numbones)
+		{
+			printf("  ... %d more bones omitted\n", numbones - stop);
+		}
+		printf("\n");
+
+		if (numbones > MAXSTUDIOBONES)
+		{
+			Error( "Too many bones used in model, used %d, compiler max %d\n", numbones, MAXSTUDIOBONES );
+		}
+
+		printf("WARNING: model uses %d bones. Stock GoldSrc client/server studio paths are safest at 128 bones.\n", numbones);
 	}
 
 	// rename sequence bones if needed
@@ -1982,6 +2036,19 @@ void Grab_Studio ( s_model_t *pmodel )
 		}
 	}
 	fclose( input );
+
+	printf("studio summary: %s bones=%d verts=%d meshes=%d",
+		pmodel->name,
+		pmodel->numbones,
+		pmodel->numverts,
+		pmodel->nummesh);
+	if (pmodel->numbones > 0)
+	{
+		printf(" first=\"%s\" last=\"%s\"",
+			pmodel->node[0].name,
+			pmodel->node[pmodel->numbones - 1].name);
+	}
+	printf("\n");
 }
 
 
@@ -2030,9 +2097,40 @@ void Cmd_Modelname (void)
 	strcpyn (outname, token);
 }
 
+void Check_BodypartSlot( const char *command )
+{
+	if (numbodyparts >= MAXSTUDIOBODYPARTS)
+	{
+		Error("%s at line %d exceeds MAXSTUDIOBODYPARTS (%d)\n", command, scriptline, MAXSTUDIOBODYPARTS);
+	}
+}
+
+void Check_BodyModelSlot( const char *command )
+{
+	if (bodypart[numbodyparts].nummodels >= MAXSTUDIOMODELS)
+	{
+		Error("bodygroup \"%s\" at line %d has too many %s entries (%d); max is %d per bodygroup\n",
+			bodypart[numbodyparts].name,
+			scriptline,
+			command,
+			bodypart[numbodyparts].nummodels + 1,
+			MAXSTUDIOMODELS);
+	}
+
+	if (nummodels >= MAXSTUDIOMODELS_TOTAL)
+	{
+		Error("too many total bodygroup models at line %d (%d); max compiler capacity is %d\n",
+			scriptline,
+			nummodels + 1,
+			MAXSTUDIOMODELS_TOTAL);
+	}
+}
+
 void Option_Studio( )
 {
 	if (!GetToken (false)) return;
+
+	Check_BodyModelSlot( "studio" );
 
 	model[nummodels] = kalloc( 1, sizeof( s_model_t ) );
 	bodypart[numbodyparts].pmodel[bodypart[numbodyparts].nummodels] = model[nummodels];
@@ -2068,6 +2166,8 @@ void Option_Studio( )
 
 int Option_Blank( )
 {
+	Check_BodyModelSlot( "blank" );
+
 	model[nummodels] = kalloc( 1, sizeof( s_model_t ) );
 	bodypart[numbodyparts].pmodel[bodypart[numbodyparts].nummodels] = model[nummodels];
 
@@ -2104,6 +2204,8 @@ void Cmd_Bodygroup( )
 
 	if (!GetToken(false)) return;
 
+	Check_BodypartSlot( "$bodygroup" );
+
 	if (numbodyparts == 0) {
 		bodypart[numbodyparts].base = 1;
 	}
@@ -2116,18 +2218,47 @@ void Cmd_Bodygroup( )
 	{
 		GetToken (true);
 		if (endofscript)
-			return;
+		{
+			Error("bodygroup \"%s\" at line %d is missing closing }\n", bodypart[numbodyparts].name, scriptline);
+		}
 		else if (token[0] == '{')
+		{
 			is_started = 1;
+		}
 		else if (token[0] == '}')
+		{
 			break;
+		}
+		else if (!is_started)
+		{
+			Error("bodygroup \"%s\" at line %d expected { before \"%s\"\n", bodypart[numbodyparts].name, scriptline, token);
+		}
 		else if (stricmp("studio", token ) == 0)
+		{
 			Option_Studio( );
+		}
 		else if (stricmp("blank", token ) == 0)
+		{
 			Option_Blank( );
+		}
 		else if (stricmp("base", token ) == 0 || stricmp("bodybase", token ) == 0)
+		{
 			Option_BodygroupBase( );
+		}
+		else
+		{
+			Error("bodygroup \"%s\" at line %d has unknown option \"%s\"\n", bodypart[numbodyparts].name, scriptline, token);
+		}
 	} while (1);
+
+	if (!is_started)
+	{
+		Error("bodygroup \"%s\" at line %d is missing opening {\n", bodypart[numbodyparts].name, scriptline);
+	}
+	if (bodypart[numbodyparts].nummodels <= 0)
+	{
+		Error("bodygroup \"%s\" at line %d has no studio or blank entries\n", bodypart[numbodyparts].name, scriptline);
+	}
 
 	numbodyparts++;
 	return;
@@ -2139,6 +2270,8 @@ void Cmd_Body( )
 	int is_started = 0;
 
 	if (!GetToken(false)) return;
+
+	Check_BodypartSlot( "$body" );
 
 	if (numbodyparts == 0) {
 		bodypart[numbodyparts].base = 1;
@@ -2918,25 +3051,40 @@ void Cmd_Renamebone( )
 void Cmd_TexRenderMode(void)
 {
 	char tex_name[256];
+	int texture_index;
+
 	GetToken(false);
 	strcpy(tex_name, token);
+	texture_index = lookup_texture(tex_name);
 
-	GetToken(false);
-	if(!strcmp(token, "additive"))
+	while (TokenAvailable())
 	{
-		texture[lookup_texture(tex_name)].flags |= STUDIO_NF_ADDITIVE;
+		GetToken(false);
+		if(!strcmp(token, "additive"))
+		{
+			texture[texture_index].flags |= STUDIO_NF_ADDITIVE;
+		}
+		else if(!strcmp(token, "masked") || !strcmp(token, "transparent"))
+		{
+			texture[texture_index].flags |= STUDIO_NF_TRANSPARENT;
+		}
+		else if(!strcmp(token, "fullbright"))
+		{
+			texture[texture_index].flags |= STUDIO_NF_FULLBRIGHT;
+		}
+		else if(!strcmp(token, "chrome"))
+		{
+			texture[texture_index].flags |= STUDIO_NF_FLATSHADE | STUDIO_NF_CHROME;
+		}
+		else if(!strcmp(token, "nomips"))
+		{
+			texture[texture_index].flags |= STUDIO_NF_NOMIPS;
+		}
+		else
+		{
+			Error("Texture '%s' has unknown render mode '%s'\n", tex_name, token);
+		}
 	}
-	else if(!strcmp(token, "masked"))
-	{
-		texture[lookup_texture(tex_name)].flags |= STUDIO_NF_TRANSPARENT;
-	}
-	else if(!strcmp(token, "fullbright"))
-	{
-		texture[lookup_texture(tex_name)].flags |= STUDIO_NF_FULLBRIGHT;
-	}
-	else
-		printf("Texture '%s' has unknown render mode '%s'!\n", tex_name, token);
-
 }
 
 void ParseScript (void)
@@ -3076,6 +3224,10 @@ void ParseScript (void)
 		{
 			clip_texcoords = 1;
 		}
+		else if (!strcmp (token, "$keepallbones") || !strcmp (token, "$keepbones"))
+		{
+			keep_all_bones = 1;
+		}
 		else if (!strcmp (token, "$renamebone"))
 		{
 			Cmd_Renamebone ();
@@ -3111,7 +3263,7 @@ int main (int argc, char **argv)
 	texgamma = 1.8;
 
 	if (argc == 1)
-		Error("usage: studiomdl <flags>\n [-t texture]\n -r(tag reversed)\n -n(tag bad normals)\n -f(flip all triangles)\n [-a normal_blend_angle]\n -h(dump hboxes)\n -i(ignore warnings)\n [-g max_sequencegroup_size(K)]\n file.qc");
+		Error("usage: studiomdl <flags>\n [-t texture]\n -r(tag reversed)\n -n(tag bad normals)\n -f(flip all triangles)\n [-a normal_blend_angle]\n -h(dump hboxes)\n -i(ignore warnings)\n -b(keep all bones)\n [-g max_sequencegroup_size(K)]\n file.qc");
 
 	for (i = 1; i < argc - 1; i++) {
 		if (argv[i][0] == '-') {

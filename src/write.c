@@ -34,7 +34,7 @@ void WriteBoneInfo( )
 	phdr->numbones = numbones;
 	phdr->boneindex = (pData - pStart);
 
-	for (i = 0; i < numbones; i++) 
+	for (i = 0; i < numbones; i++)
 	{
 		strcpy( pbone[i].name, bonetable[i].name );
 		pbone[i].parent			= bonetable[i].parent;
@@ -61,7 +61,7 @@ void WriteBoneInfo( )
 			pbone[i].bonecontroller[j] = -1;
 		}
 	}
-	
+
 	for (i = 0; i < numbonecontrollers; i++) {
 		j = bonecontroller[i].bone;
 		switch( bonecontroller[i].type & STUDIO_TYPES )
@@ -117,7 +117,7 @@ void WriteBoneInfo( )
 	}
 	pData += numattachments * sizeof( mstudioattachment_t );
 	ALIGN( pData );
-	
+
 
 	// save bbox info
 	pbbox = (mstudiobbox_t *)pData;
@@ -154,7 +154,7 @@ void WriteSequenceInfo( )
 	phdr->seqindex = (pData - pStart);
 	pData += numseq * sizeof( mstudioseqdesc_t );
 
-	for (i = 0; i < numseq; i++, pseqdesc++) 
+	for (i = 0; i < numseq; i++, pseqdesc++)
 	{
 		strcpy( pseqdesc->label, sequence[i].name );
 		pseqdesc->numframes		= sequence[i].numframes;
@@ -225,7 +225,7 @@ void WriteSequenceInfo( )
 	pData += phdr->numseqgroups * sizeof( mstudioseqgroup_t );
 	ALIGN( pData );
 
-	for (i = 0; i < numseqgroups; i++) 
+	for (i = 0; i < numseqgroups; i++)
 	{
 		strcpy( pseqgroup[i].label, sequencegroup[i].label );
 		strcpy( pseqgroup[i].name, sequencegroup[i].name );
@@ -258,7 +258,7 @@ byte *WriteAnimations( byte *pData, byte *pStart, int group )
 	// hack for seqgroup 0
 	// pseqgroup->data = (pData - pStart);
 
-	for (i = 0; i < numseq; i++) 
+	for (i = 0; i < numseq; i++)
 	{
 		if (sequence[i].seqgroup == group)
 		{
@@ -267,7 +267,7 @@ byte *WriteAnimations( byte *pData, byte *pStart, int group )
 			sequence[i].animindex	= (pData - pStart);
 			pData += sequence[i].numblends * numbones * sizeof( mstudioanim_t );
 			ALIGN( pData );
-			
+
 			panimvalue					= (mstudioanimvalue_t *)pData;
 			for (q = 0; q < sequence[i].numblends; q++)
 			{
@@ -303,7 +303,7 @@ byte *WriteAnimations( byte *pData, byte *pStart, int group )
 	}
 	return pData;
 }
-	
+
 void WriteTextures( )
 {
 	int i, j;
@@ -322,9 +322,9 @@ void WriteTextures( )
 	phdr->numskinfamilies = numskinfamilies;
 	pref	= (short *)pData;
 
-	for (i = 0; i < phdr->numskinfamilies; i++) 
+	for (i = 0; i < phdr->numskinfamilies; i++)
 	{
-		for (j = 0; j < phdr->numskinref; j++) 
+		for (j = 0; j < phdr->numskinref; j++)
 		{
 			*pref = skinref[i][j];
 			pref++;
@@ -383,7 +383,7 @@ void WriteModel( )
 	ALIGN( pData );
 
 	cur = pData;
-	for (i = 0; i < nummodels; i++) 
+	for (i = 0; i < nummodels; i++)
 	{
 		int normmap[MAXSTUDIOVERTS];
 		int normimap[MAXSTUDIOVERTS];
@@ -407,7 +407,7 @@ void WriteModel( )
 				}
 			}
 		}
-		
+
 		// save vertice bones
 		pbone = pData;
 		pmodel[i].numverts	= model[i]->numverts;
@@ -432,12 +432,12 @@ void WriteModel( )
 		// save group info
 		pvert = (vec3_t *)pData;
 		pData += model[i]->numverts * sizeof( vec3_t );
-		pmodel[i].vertindex		= ((byte *)pvert - pStart); 
-		ALIGN( pData );			
+		pmodel[i].vertindex		= ((byte *)pvert - pStart);
+		ALIGN( pData );
 
 		pnorm = (vec3_t *)pData;
 		pData += model[i]->numnorms * sizeof( vec3_t );
-		pmodel[i].normindex		= ((byte *)pnorm - pStart); 
+		pmodel[i].normindex		= ((byte *)pnorm - pStart);
 		ALIGN( pData );
 
 		for (j = 0; j < model[i]->numverts; j++)
@@ -471,7 +471,7 @@ void WriteModel( )
 			pmesh[j].numnorms	= model[i]->pmesh[j]->numnorms;
 
 			psrctri				= (s_trianglevert_t *)(model[i]->pmesh[j]->triangle);
-			for (k = 0; k < pmesh[j].numtris * 3; k++) 
+			for (k = 0; k < pmesh[j].numtris * 3; k++)
 			{
 				psrctri->normindex	= normmap[psrctri->normindex];
 				psrctri++;
@@ -488,13 +488,35 @@ void WriteModel( )
 		}
 		printf("mesh      %6ld bytes (%d tris, %d strips)\n", (long)(pData - cur), total_tris, total_strips);
 		cur = pData;
-	}	
+	}
 }
 
 
 
-#define FILEBUFFER (16 * 1024 * 1024)
-	
+#define FILEBUFFER (64 * 1024 * 1024)
+#define GOLDSRC_RESOURCE_LIMIT (16 * 1024 * 1024)
+
+void CheckFileBuffer( const char *section )
+{
+	int length = pData - pStart;
+
+	if (length < 0 || length >= FILEBUFFER)
+	{
+		Error("%s exceeded studiomdl scratch buffer (%d / %d bytes)\n", section, length, FILEBUFFER);
+	}
+}
+
+void CheckGoldSrcResourceSize( const char *filename, int length )
+{
+	if (length <= 0 || length >= GOLDSRC_RESOURCE_LIMIT)
+	{
+		Error("%s is %d bytes; GoldSrc downloadable resources must be smaller than %d bytes\n",
+			filename,
+			length,
+			GOLDSRC_RESOURCE_LIMIT);
+	}
+}
+
 
 void WriteFile (void)
 {
@@ -520,14 +542,16 @@ void WriteFile (void)
 		pseqhdr->id = IDSTUDIOSEQHEADER;
 		pseqhdr->version = STUDIO_VERSION;
 
-		pData = pStart + sizeof( studioseqhdr_t ); 
+		pData = pStart + sizeof( studioseqhdr_t );
 
 		pData = WriteAnimations( pData, pStart, i );
+		CheckFileBuffer( "sequence group" );
 
 		ExtractFileBase( groupname, localname );
 		sprintf( sequencegroup[i].name, "models\\%s.mdl", localname );
 		strcpy( pseqhdr->name, sequencegroup[i].name );
 		pseqhdr->length = pData - pStart;
+		CheckGoldSrcResourceSize( groupname, pseqhdr->length );
 
 		printf("total     %6d\n", pseqhdr->length );
 
@@ -554,8 +578,10 @@ void WriteFile (void)
 		pData = (byte *)phdr + sizeof( studiohdr_t );
 
 		WriteTextures( );
+		CheckFileBuffer( "external texture model" );
 
 		phdr->length = pData - pStart;
+		CheckGoldSrcResourceSize( texname, phdr->length );
 		printf("textures  %6d bytes\n", phdr->length );
 
 		SafeWrite( modelouthandle, pStart, phdr->length );
@@ -569,10 +595,9 @@ void WriteFile (void)
 // write the model output file
 //
 	strcat (outname, ".mdl");
-	
+
 	printf ("---------------------\n");
-	printf ("writing %s:\n", outname);
-	modelouthandle = SafeOpenWrite (outname);
+	printf ("building %s:\n", outname);
 
 	phdr = (studiohdr_t *)pStart;
 
@@ -580,39 +605,47 @@ void WriteFile (void)
 	phdr->version = STUDIO_VERSION;
 	strcpy( phdr->name, outname );
 	VectorCopy( eyeposition, phdr->eyeposition );
-	VectorCopy( bbox[0], phdr->min ); 
-	VectorCopy( bbox[1], phdr->max ); 
-	VectorCopy( cbox[0], phdr->bbmin ); 
-	VectorCopy( cbox[1], phdr->bbmax ); 
+	VectorCopy( bbox[0], phdr->min );
+	VectorCopy( bbox[1], phdr->max );
+	VectorCopy( cbox[0], phdr->bbmin );
+	VectorCopy( cbox[1], phdr->bbmax );
 
 	phdr->flags = gflags;
 
 	pData = (byte *)phdr + sizeof( studiohdr_t );
 
 	WriteBoneInfo( );
+	CheckFileBuffer( "bone data" );
 	printf("bones     %6d bytes (%d)\n", pData - pStart - total, numbones );
 	total = pData - pStart;
 
 	pData = WriteAnimations( pData, pStart, 0 );
+	CheckFileBuffer( "animation data" );
 
 	WriteSequenceInfo( );
+	CheckFileBuffer( "sequence info" );
 	printf("sequences %6d bytes (%d frames) [%d:%02d]\n", pData - pStart - total, totalframes, (int)totalseconds / 60, (int)totalseconds % 60 );
 	total  = pData - pStart;
 
 	WriteModel( );
+	CheckFileBuffer( "model data" );
 	printf("models    %6d bytes\n", pData - pStart - total );
 	total  = pData - pStart;
 
 	if (!split_textures)
 	{
 		WriteTextures( );
+		CheckFileBuffer( "texture data" );
 		printf("textures  %6d bytes\n", pData - pStart - total );
 	}
 
 	phdr->length = pData - pStart;
+	CheckGoldSrcResourceSize( outname, phdr->length );
 
 	printf("total     %6d\n", phdr->length );
 
+	printf ("writing %s:\n", outname);
+	modelouthandle = SafeOpenWrite (outname);
 	SafeWrite( modelouthandle, pStart, phdr->length );
 
 	fclose (modelouthandle);
