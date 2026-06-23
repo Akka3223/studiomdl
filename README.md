@@ -16,6 +16,7 @@ Use this when a model still needs to run in GoldSrc, but the stock SDK compiler 
 - Up to 256 output bones at compile time for runtime experiments.
 - `$keepallbones` / `$keepbones` for skeleton tests and helper-bone models.
 - Multi-token `$texrendermode` support.
+- Raised compiler output file ceiling to `32 MiB`.
 - Better errors for malformed bodygroups, oversized output, and stock bone-risk cases.
 - Safer output flow: the main `.mdl` is opened only after the build data passes size checks.
 
@@ -161,13 +162,14 @@ MAXSTUDIOTRIANGLES   32768 per model
 MAXSTUDIOSKINS       256
 MAXSTUDIOSRCBONES    512 source bones
 texture dimensions   1024 x 1024
+output file ceiling  32 MiB per .mdl / T.mdl / sequence group
 ```
 
 Important runtime caveats:
 
 - Viewmodel body is still byte-sized in the normal GoldSrc path, so practical smooth body values are `0..255`.
 - Stock GoldSrc client/server studio paths are safest at `128` bones. This compiler can emit up to `256`, but models above `128` are experimental unless runtime support is patched and tested.
-- GoldSrc resource sizes are transmitted as 24-bit values. Keep each `.mdl`, `T.mdl`, and sequence group file below `16 MiB`.
+- This compiler can emit each `.mdl`, `T.mdl`, and sequence group file up to `32 MiB`. Stock GoldSrc download/client paths may still be safer below `16 MiB`, so treat models above that as runtime tests, not guaranteed deploy-safe assets.
 - Raising compiler limits does not raise client precache limits or stock network field widths.
 
 ## Diagnostics
@@ -192,10 +194,17 @@ If the compiler refuses to write an output model, read the first error above `Co
 Use `-sizereport` to print per-section byte totals, per-model byte totals, and duplicate payload estimates:
 
 ```text
+size report:
+  main total 27513472 bytes
 Size Saved: 123456 bytes (120.56 KiB)
+output files written:
+  C:\path\to\modelT.mdl (5791060 bytes)
+  C:\path\to\model.mdl (27513472 bytes)
 ```
 
 The first version is report-only. It estimates savings from duplicate texture payloads and same-source model payload candidates without changing the generated MDL.
+
+When compiling a QC by absolute path, relative `$modelname` outputs are written next to that QC file. This makes Crowbar and direct CLI runs agree on where the final `.mdl` and optional `T.mdl` are placed.
 
 ## Troubleshooting
 
@@ -215,7 +224,7 @@ Use `base 1` on the bodygroups that are meant to switch together. Without an exp
 
 The compiler can emit up to `256` bones, but stock GoldSrc is safest at `128`. Use the bone budget report to find duplicate helper chains, then remove, merge, bake, or rename bones where possible.
 
-### Model is near 16 MiB
+### Model is near the runtime-safe size limit
 
 Try these first:
 

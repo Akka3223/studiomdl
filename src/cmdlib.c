@@ -250,6 +250,35 @@ void Q_mkdir (char *path)
 		Error ("mkdir %s: %s",path, strerror(errno));
 }
 
+void SetQdirFromFilePath (char *path)
+{
+	char full[1024];
+	int length;
+
+	if (path[0] == '/' || path[0] == '\\' || (path[0] && path[1] == ':'))
+	{
+		strcpy(full, path);
+	}
+	else
+	{
+		Q_getwd(full);
+		strcat(full, path);
+	}
+
+	length = strlen(full) - 1;
+	while (length > 0 && !PATHSEPARATOR(full[length]))
+	{
+		length--;
+	}
+
+	if (length > 0)
+	{
+		full[length + 1] = 0;
+		strcpy(qdir, full);
+		strcpy(gamedir, full);
+	}
+}
+
 //returns -1 if not present
 int	FileTime (char *path)
 {

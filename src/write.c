@@ -41,6 +41,9 @@ static int g_sizereport_models_bytes;
 static int g_sizereport_textures;
 static int g_sizereport_external_textures;
 static int g_sizereport_seqgroups;
+static int g_output_num_files;
+static char g_output_files[MAXSTUDIOGROUPS + 2][1024];
+static int g_output_sizes[MAXSTUDIOGROUPS + 2];
 
 static void SizeReport_Reset( void )
 {
@@ -51,6 +54,32 @@ static void SizeReport_Reset( void )
 	g_sizereport_textures = 0;
 	g_sizereport_external_textures = 0;
 	g_sizereport_seqgroups = 0;
+	g_output_num_files = 0;
+}
+
+static void OutputSummary_Add( const char *filename, int size )
+{
+	if (g_output_num_files >= MAXSTUDIOGROUPS + 2)
+	{
+		return;
+	}
+
+	strcpy(g_output_files[g_output_num_files], filename);
+	g_output_sizes[g_output_num_files] = size;
+	g_output_num_files++;
+}
+
+static void OutputSummary_Print( void )
+{
+	int i;
+
+	printf("---------------------\n");
+	printf("output files written:\n");
+	for (i = 0; i < g_output_num_files; i++)
+	{
+		printf("  %s (%d bytes)\n", g_output_files[i], g_output_sizes[i]);
+	}
+	printf("---------------------\n");
 }
 
 static void SizeReport_AddModel( const char *name, byte *start, int length, int numverts, int numnorms, int nummesh, int numtris )
@@ -161,6 +190,7 @@ static void SizeReport_Print( int main_total )
 	printf("  duplicate texture payload savings: %d bytes\n", texture_saved);
 	printf("  duplicate model payload savings:   %d bytes (same source-name candidates)\n", model_saved);
 	printf("Size Saved: %d bytes (%.2f KiB)\n", saved, saved / 1024.0f);
+	printf("---------------------\n");
 }
 
 #define ALIGN( a ) a = (byte *)(((uintptr_t)((byte *)a + 3)) & ~(uintptr_t)3)
@@ -642,7 +672,7 @@ void WriteModel( )
 
 
 #define FILEBUFFER (64 * 1024 * 1024)
-#define GOLDSRC_RESOURCE_LIMIT (16 * 1024 * 1024)
+#define STUDIOMDL_OUTPUT_LIMIT (32 * 1024 * 1024)
 
 void CheckFileBuffer( const char *section )
 {
@@ -654,14 +684,14 @@ void CheckFileBuffer( const char *section )
 	}
 }
 
-void CheckGoldSrcResourceSize( const char *filename, int length )
+void CheckOutputResourceSize( const char *filename, int length )
 {
-	if (length <= 0 || length >= GOLDSRC_RESOURCE_LIMIT)
+	if (length <= 0 || length >= STUDIOMDL_OUTPUT_LIMIT)
 	{
-		Error("%s is %d bytes; GoldSrc downloadable resources must be smaller than %d bytes\n",
+		Error("%s is %d bytes; studiomdl output files must be smaller than %d bytes\n",
 			filename,
 			length,
-			GOLDSRC_RESOURCE_LIMIT);
+			STUDIOMDL_OUTPUT_LIMIT);
 	}
 }
 
@@ -701,8 +731,9 @@ void WriteFile (void)
 		sprintf( sequencegroup[i].name, "models\\%s.mdl", localname );
 		strcpy( pseqhdr->name, sequencegroup[i].name );
 		pseqhdr->length = pData - pStart;
-		CheckGoldSrcResourceSize( groupname, pseqhdr->length );
+		CheckOutputResourceSize( groupname, pseqhdr->length );
 		g_sizereport_seqgroups += pseqhdr->length;
+		OutputSummary_Add( groupname, pseqhdr->length );
 
 		printf("total     %6d\n", pseqhdr->length );
 
@@ -732,8 +763,9 @@ void WriteFile (void)
 		CheckFileBuffer( "external texture model" );
 
 		phdr->length = pData - pStart;
-		CheckGoldSrcResourceSize( texname, phdr->length );
+		CheckOutputResourceSize( texname, phdr->length );
 		g_sizereport_external_textures = phdr->length;
+		OutputSummary_Add( texname, phdr->length );
 		printf("textures  %6d bytes\n", phdr->length );
 
 		SafeWrite( modelouthandle, pStart, phdr->length );
@@ -796,14 +828,16 @@ void WriteFile (void)
 	}
 
 	phdr->length = pData - pStart;
-	CheckGoldSrcResourceSize( outname, phdr->length );
 
 	printf("total     %6d\n", phdr->length );
 	SizeReport_Print( phdr->length );
+	CheckOutputResourceSize( outname, phdr->length );
 
 	printf ("writing %s:\n", outname);
 	modelouthandle = SafeOpenWrite (outname);
 	SafeWrite( modelouthandle, pStart, phdr->length );
+	OutputSummary_Add( outname, phdr->length );
+	OutputSummary_Print();
 
 	fclose (modelouthandle);
 }

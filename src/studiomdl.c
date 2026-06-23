@@ -2122,7 +2122,14 @@ void Cmd_Flags (void)
 void Cmd_Modelname (void)
 {
 	GetToken (false);
-	strcpyn (outname, token);
+	if (token[0] == '/' || token[0] == '\\' || (token[0] && token[1] == ':'))
+	{
+		strcpyn (outname, token);
+	}
+	else
+	{
+		sprintf (outname, "%s%s", qdir, token);
+	}
 }
 
 void Check_BodypartSlot( const char *command )
@@ -3277,6 +3284,7 @@ int main (int argc, char **argv)
 {
 	int		i;
 	char	path[1024];
+	char	*qcfile = NULL;
 
 	default_scale = 1.0;
 	defaultzrotation = Q_PI / 2;
@@ -3296,7 +3304,7 @@ int main (int argc, char **argv)
 	if (argc == 1)
 		Error("usage: studiomdl <flags>\n [-t texture]\n -r(tag reversed)\n -n(tag bad normals)\n -f(flip all triangles)\n [-a normal_blend_angle]\n -h(dump hboxes)\n -i(ignore warnings)\n -b(keep all bones)\n -sizereport\n [-g max_sequencegroup_size(K)]\n file.qc");
 
-	for (i = 1; i < argc - 1; i++) {
+	for (i = 1; i < argc; i++) {
 		if (argv[i][0] == '-') {
 			if (!strcmp(argv[i], "-sizereport")) {
 				size_report = 1;
@@ -3305,6 +3313,8 @@ int main (int argc, char **argv)
 			switch( argv[i][1] ) {
 			case 't':
 				i++;
+				if (i >= argc)
+					Error("-t requires a texture argument\n");
 				strcpy ( defaulttexture[numrep], argv[i]);
 				if (i < argc - 2 && argv[i + 1][0] != '-') {
 					i++;
@@ -3325,6 +3335,8 @@ int main (int argc, char **argv)
 				break;
 			case 'a':
 				i++;
+				if (i >= argc)
+					Error("-a requires a normal blend angle\n");
 				normal_blend = cos( atof( argv[i] ) * (Q_PI / 180.0));
 				break;
 			case 'h':
@@ -3332,6 +3344,8 @@ int main (int argc, char **argv)
 				break;
 			case 'g':
 				i++;
+				if (i >= argc)
+					Error("-g requires a max sequencegroup size\n");
 				maxseqgroupsize = 1024 * atoi( argv[i] );
 				break;
 			case 'i':
@@ -3340,20 +3354,29 @@ int main (int argc, char **argv)
 			case 'b':
 				keep_all_bones = 1;
 				break;
+			default:
+				Error("unknown option %s\n", argv[i]);
 			}
 		}
+		else
+		{
+			qcfile = argv[i];
+		}
 	}
+
+	if (!qcfile)
+		Error("missing QC file\nusage: studiomdl <flags>\n [-t texture]\n -r(tag reversed)\n -n(tag bad normals)\n -f(flip all triangles)\n [-a normal_blend_angle]\n -h(dump hboxes)\n -i(ignore warnings)\n -b(keep all bones)\n -sizereport\n [-g max_sequencegroup_size(K)]\n file.qc");
 
 	strcpy( sequencegroup[numseqgroups].label, "default" );
 	numseqgroups = 1;
 // load the script
-	strcpy (path, argv[i]);
+	strcpy (path, qcfile);
 	DefaultExtension (path, ".qc");
-	// SetQdirFromPath (path);
+	SetQdirFromFilePath (path);
 	LoadScriptFile (path);
 // parse it
 	ClearModel ();
-	strcpy (outname, argv[i]);
+	strcpy (outname, qcfile);
 	ParseScript ();
 	SetSkinValues ();
 	SimplifyModel ();
