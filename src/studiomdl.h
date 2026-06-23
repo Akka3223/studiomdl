@@ -37,6 +37,7 @@ EXTERN	int			split_textures;
 EXTERN	int			clip_texcoords;
 EXTERN  qboolean		keep_all_bones;
 EXTERN  qboolean		size_report;
+EXTERN  qboolean		reuse_model_payloads;
 
 #define ROLL	2
 #define PITCH	0

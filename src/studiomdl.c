@@ -3296,6 +3296,7 @@ int main (int argc, char **argv)
 	maxseqgroupsize = 1024 * 1024;
 	keep_all_bones = 0;
 	size_report = 0;
+	reuse_model_payloads = 1;
 
 	normal_blend = cos( 2.0 * (Q_PI / 180.0));
 
@@ -3308,6 +3309,10 @@ int main (int argc, char **argv)
 		if (argv[i][0] == '-') {
 			if (!strcmp(argv[i], "-sizereport")) {
 				size_report = 1;
+				continue;
+			}
+			if (!strcmp(argv[i], "-noreuse")) {
+				reuse_model_payloads = 0;
 				continue;
 			}
 			switch( argv[i][1] ) {

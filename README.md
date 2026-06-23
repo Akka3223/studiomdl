@@ -17,6 +17,7 @@ Use this when a model still needs to run in GoldSrc, but the stock SDK compiler 
 - `$keepallbones` / `$keepbones` for skeleton tests and helper-bone models.
 - Multi-token `$texrendermode` support.
 - Raised compiler output file ceiling to `32 MiB`.
+- Smart model payload reuse for repeated single-mesh texture variants.
 - Better errors for malformed bodygroups, oversized output, and stock bone-risk cases.
 - Safer output flow: the main `.mdl` is opened only after the build data passes size checks.
 
@@ -91,6 +92,7 @@ Useful options:
 -n              tag bad normals
 -t <texture>    default/replacement texture
 -sizereport     print section sizes and duplicate payload savings
+-noreuse        disable smart model payload reuse
 ```
 
 QC/SMD files should use LF line endings.
@@ -206,6 +208,8 @@ output files written:
 The first version is report-only. It estimates savings from duplicate texture payloads and same-source model payload candidates without changing the generated MDL.
 
 When compiling a QC by absolute path, relative `$modelname` outputs are written next to that QC file. This makes Crowbar and direct CLI runs agree on where the final `.mdl` and optional `T.mdl` are placed.
+
+By default, the writer reuses payload offsets for exact duplicate single-mesh models that only differ by texture. Each body entry still gets its own mesh header and `skinref`, but repeated vertex, normal, and triangle command data is written once. Use `-noreuse` to force the old fully expanded output for comparison or compatibility testing.
 
 ## Troubleshooting
 

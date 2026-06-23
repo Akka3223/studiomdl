@@ -44,6 +44,54 @@ static int g_sizereport_seqgroups;
 static int g_output_num_files;
 static char g_output_files[MAXSTUDIOGROUPS + 2][1024];
 static int g_output_sizes[MAXSTUDIOGROUPS + 2];
+static int g_reused_model_payloads;
+static int g_reused_model_payload_bytes;
+
+typedef struct
+{
+	s_model_t *model;
+	int vertinfoindex;
+	int norminfoindex;
+	int vertindex;
+	int normindex;
+	int data_length;
+	int numnorms_per_mesh[MAXSTUDIOMESHES];
+	int triindex_per_mesh[MAXSTUDIOMESHES];
+} model_payload_cache_t;
+
+static model_payload_cache_t g_model_payload_cache[MAXSTUDIOMODELS_TOTAL];
+static int g_num_model_payload_cache;
+
+static void BuildNormalMapForModel( s_model_t *pmodel, int *normmap, int *normimap, int *numnorms_per_mesh )
+{
+	int i, j, k;
+	int n = 0;
+
+	for (i = 0; i < MAXSTUDIOVERTS; i++)
+	{
+		normmap[i] = 0;
+		normimap[i] = 0;
+	}
+
+	for (i = 0; i < MAXSTUDIOMESHES; i++)
+	{
+		numnorms_per_mesh[i] = 0;
+	}
+
+	for (j = 0; j < pmodel->nummesh; j++)
+	{
+		for (k = 0; k < pmodel->numnorms; k++)
+		{
+			if (pmodel->normal[k].skinref == pmodel->pmesh[j]->skinref)
+			{
+				normmap[k] = n;
+				normimap[n] = k;
+				n++;
+				numnorms_per_mesh[j]++;
+			}
+		}
+	}
+}
 
 static void SizeReport_Reset( void )
 {
@@ -55,6 +103,9 @@ static void SizeReport_Reset( void )
 	g_sizereport_external_textures = 0;
 	g_sizereport_seqgroups = 0;
 	g_output_num_files = 0;
+	g_reused_model_payloads = 0;
+	g_reused_model_payload_bytes = 0;
+	g_num_model_payload_cache = 0;
 }
 
 static void OutputSummary_Add( const char *filename, int size )
@@ -164,7 +215,7 @@ static void SizeReport_Print( int main_total )
 
 	texture_saved = SizeReport_TextureSavings();
 	model_saved = SizeReport_ModelSavings();
-	saved = texture_saved + model_saved;
+	saved = texture_saved + model_saved + g_reused_model_payload_bytes;
 
 	printf("---------------------\n");
 	printf("size report:\n");
@@ -189,6 +240,7 @@ static void SizeReport_Print( int main_total )
 
 	printf("  duplicate texture payload savings: %d bytes\n", texture_saved);
 	printf("  duplicate model payload savings:   %d bytes (same source-name candidates)\n", model_saved);
+	printf("  reused model payload savings:      %d bytes (%d entries)\n", g_reused_model_payload_bytes, g_reused_model_payloads);
 	printf("Size Saved: %d bytes (%.2f KiB)\n", saved, saved / 1024.0f);
 	printf("---------------------\n");
 }
@@ -520,6 +572,116 @@ void WriteTextures( )
 	ALIGN( pData );
 }
 
+static int ModelPayloadsMatch( s_model_t *a, s_model_t *b )
+{
+	int i;
+	int normmap_a[MAXSTUDIOVERTS];
+	int normimap_a[MAXSTUDIOVERTS];
+	int numnorms_per_mesh_a[MAXSTUDIOMESHES];
+	int normmap_b[MAXSTUDIOVERTS];
+	int normimap_b[MAXSTUDIOVERTS];
+	int numnorms_per_mesh_b[MAXSTUDIOMESHES];
+
+	if (a->nummesh != b->nummesh
+		|| a->numverts != b->numverts
+		|| a->numnorms != b->numnorms)
+	{
+		return 0;
+	}
+
+	// Conservative first pass: share only simple one-material payloads.
+	if (a->nummesh != 1)
+	{
+		return 0;
+	}
+
+	for (i = 0; i < a->numverts; i++)
+	{
+		if (a->vert[i].bone != b->vert[i].bone
+			|| memcmp(a->vert[i].org, b->vert[i].org, sizeof(vec3_t)) != 0)
+		{
+			return 0;
+		}
+	}
+
+	BuildNormalMapForModel(a, normmap_a, normimap_a, numnorms_per_mesh_a);
+	BuildNormalMapForModel(b, normmap_b, normimap_b, numnorms_per_mesh_b);
+	if (memcmp(numnorms_per_mesh_a, numnorms_per_mesh_b, a->nummesh * sizeof(int)) != 0)
+	{
+		return 0;
+	}
+
+	for (i = 0; i < a->numnorms; i++)
+	{
+		if (a->normal[normimap_a[i]].bone != b->normal[normimap_b[i]].bone
+			|| memcmp(a->normal[normimap_a[i]].org, b->normal[normimap_b[i]].org, sizeof(vec3_t)) != 0)
+		{
+			return 0;
+		}
+	}
+
+	if (a->pmesh[0]->numtris != b->pmesh[0]->numtris)
+	{
+		return 0;
+	}
+
+	for (i = 0; i < a->pmesh[0]->numtris * 3; i++)
+	{
+		s_trianglevert_t *av = &a->pmesh[0]->triangle[0][i];
+		s_trianglevert_t *bv = &b->pmesh[0]->triangle[0][i];
+
+		if (av->vertindex != bv->vertindex
+			|| normmap_a[av->normindex] != normmap_b[bv->normindex]
+			|| av->s != bv->s
+			|| av->t != bv->t)
+		{
+			return 0;
+		}
+	}
+
+	return 1;
+}
+
+static model_payload_cache_t *FindReusableModelPayload( s_model_t *pmodel )
+{
+	int i;
+
+	for (i = 0; i < g_num_model_payload_cache; i++)
+	{
+		if (ModelPayloadsMatch(pmodel, g_model_payload_cache[i].model))
+		{
+			return &g_model_payload_cache[i];
+		}
+	}
+
+	return NULL;
+}
+
+static void AddReusableModelPayload( s_model_t *pmodel, mstudiomodel_t *pstudio, mstudiomesh_t *pmesh, int data_length, int *numnorms_per_mesh )
+{
+	int i;
+	model_payload_cache_t *entry;
+
+	if (g_num_model_payload_cache >= MAXSTUDIOMODELS_TOTAL)
+	{
+		return;
+	}
+
+	entry = &g_model_payload_cache[g_num_model_payload_cache++];
+	entry->model = pmodel;
+	entry->vertinfoindex = pstudio->vertinfoindex;
+	entry->norminfoindex = pstudio->norminfoindex;
+	entry->vertindex = pstudio->vertindex;
+	entry->normindex = pstudio->normindex;
+	entry->data_length = data_length;
+
+	for (i = 0; i < pmodel->nummesh; i++)
+	{
+		entry->numnorms_per_mesh[i] = numnorms_per_mesh[i];
+		entry->triindex_per_mesh[i] = pmesh[i].triindex;
+	}
+}
+
 
 void WriteModel( )
 {
@@ -532,7 +694,6 @@ void WriteModel( )
 	vec3_t			*pvert;
 	vec3_t			*pnorm;
 	mstudiomesh_t	*pmesh;
-	s_trianglevert_t *psrctri;
 	byte			*cur;
 	int				total_tris = 0;
 	int				total_strips = 0;
@@ -559,78 +720,82 @@ void WriteModel( )
 	for (i = 0; i < nummodels; i++)
 	{
 		byte *model_start;
+		byte *payload_start;
+		model_payload_cache_t *reuse;
 		int normmap[MAXSTUDIOVERTS];
 		int normimap[MAXSTUDIOVERTS];
-		int n = 0;
+		int numnorms_per_mesh[MAXSTUDIOMESHES];
 		int model_tris = 0;
+		int reused_payload = 0;
 
 		model_start = pData;
 		strcpy( pmodel[i].name, model[i]->name );
+		pmodel[i].numverts = model[i]->numverts;
+		pmodel[i].numnorms = model[i]->numnorms;
+		pmodel[i].nummesh = model[i]->nummesh;
 
 		// save bbox info
 
-		// remap normals to be sorted by skin reference
-		for (j = 0; j < model[i]->nummesh; j++)
+		BuildNormalMapForModel(model[i], normmap, normimap, numnorms_per_mesh);
+		reuse = reuse_model_payloads ? FindReusableModelPayload(model[i]) : NULL;
+
+		if (reuse)
 		{
-			for (k = 0; k < model[i]->numnorms; k++)
+			pmodel[i].vertinfoindex = reuse->vertinfoindex;
+			pmodel[i].norminfoindex = reuse->norminfoindex;
+			pmodel[i].vertindex = reuse->vertindex;
+			pmodel[i].normindex = reuse->normindex;
+			reused_payload = 1;
+		}
+		else
+		{
+			payload_start = pData;
+
+			// save vertice bones
+			pbone = pData;
+			pmodel[i].vertinfoindex = (pData - pStart);
+			for (j = 0; j < pmodel[i].numverts; j++)
 			{
-				if (model[i]->normal[k].skinref == model[i]->pmesh[j]->skinref)
-				{
-					normmap[k] = n;
-					normimap[n] = k;
-					n++;
-					model[i]->pmesh[j]->numnorms++;
-				}
+				*pbone++ = model[i]->vert[j].bone;
 			}
+			ALIGN( pbone );
+
+			// save normal bones
+			pmodel[i].norminfoindex = ((byte *)pbone - pStart);
+			for (j = 0; j < pmodel[i].numnorms; j++)
+			{
+				*pbone++ = model[i]->normal[normimap[j]].bone;
+			}
+			ALIGN( pbone );
+
+			pData = pbone;
+
+			// save group info
+			pvert = (vec3_t *)pData;
+			pData += model[i]->numverts * sizeof( vec3_t );
+			pmodel[i].vertindex		= ((byte *)pvert - pStart);
+			ALIGN( pData );
+
+			pnorm = (vec3_t *)pData;
+			pData += model[i]->numnorms * sizeof( vec3_t );
+			pmodel[i].normindex		= ((byte *)pnorm - pStart);
+			ALIGN( pData );
+
+			for (j = 0; j < model[i]->numverts; j++)
+			{
+				VectorCopy( model[i]->vert[j].org, pvert[j] );
+			}
+
+			for (j = 0; j < model[i]->numnorms; j++)
+			{
+				VectorCopy( model[i]->normal[normimap[j]].org, pnorm[j] );
+			}
+			printf("vertices  %6ld bytes (%d vertices, %d normals)\n", (long)(pData - cur), model[i]->numverts, model[i]->numnorms);
+			cur = pData;
 		}
-
-		// save vertice bones
-		pbone = pData;
-		pmodel[i].numverts	= model[i]->numverts;
-		pmodel[i].vertinfoindex = (pData - pStart);
-		for (j = 0; j < pmodel[i].numverts; j++)
-		{
-			*pbone++ = model[i]->vert[j].bone;
-		}
-		ALIGN( pbone );
-
-		// save normal bones
-		pmodel[i].numnorms	= model[i]->numnorms;
-		pmodel[i].norminfoindex = ((byte *)pbone - pStart);
-		for (j = 0; j < pmodel[i].numnorms; j++)
-		{
-			*pbone++ = model[i]->normal[normimap[j]].bone;
-		}
-		ALIGN( pbone );
-
-		pData = pbone;
-
-		// save group info
-		pvert = (vec3_t *)pData;
-		pData += model[i]->numverts * sizeof( vec3_t );
-		pmodel[i].vertindex		= ((byte *)pvert - pStart);
-		ALIGN( pData );
-
-		pnorm = (vec3_t *)pData;
-		pData += model[i]->numnorms * sizeof( vec3_t );
-		pmodel[i].normindex		= ((byte *)pnorm - pStart);
-		ALIGN( pData );
-
-		for (j = 0; j < model[i]->numverts; j++)
-		{
-			VectorCopy( model[i]->vert[j].org, pvert[j] );
-		}
-
-		for (j = 0; j < model[i]->numnorms; j++)
-		{
-			VectorCopy( model[i]->normal[normimap[j]].org, pnorm[j] );
-		}
-		printf("vertices  %6ld bytes (%d vertices, %d normals)\n", (long)(pData - cur), model[i]->numverts, model[i]->numnorms);
-		cur = pData;
 
 		// save mesh info
 		pmesh = (mstudiomesh_t *)pData;
-		pmodel[i].nummesh		= model[i]->nummesh;
 		pmodel[i].meshindex		= (pData - pStart);
 		pData += pmodel[i].nummesh * sizeof( mstudiomesh_t );
 		ALIGN( pData );
@@ -644,16 +809,29 @@ void WriteModel( )
 
 			pmesh[j].numtris	= model[i]->pmesh[j]->numtris;
 			pmesh[j].skinref	= model[i]->pmesh[j]->skinref;
-			pmesh[j].numnorms	= model[i]->pmesh[j]->numnorms;
+			pmesh[j].numnorms	= numnorms_per_mesh[j];
+			pmesh[j].normindex	= 0;
 
-			psrctri				= (s_trianglevert_t *)(model[i]->pmesh[j]->triangle);
-			for (k = 0; k < pmesh[j].numtris * 3; k++)
+			if (reused_payload)
 			{
-				psrctri->normindex	= normmap[psrctri->normindex];
-				psrctri++;
+				pmesh[j].triindex = reuse->triindex_per_mesh[j];
+				pmesh[j].numnorms = reuse->numnorms_per_mesh[j];
+				total_tris += pmesh[j].numtris;
+				model_tris += pmesh[j].numtris;
+				continue;
 			}
 
-			numCmdBytes = BuildTris( model[i]->pmesh[j]->triangle, model[i]->pmesh[j], &pCmdSrc );
+			{
+				s_trianglevert_t *remapped = kalloc(pmesh[j].numtris * 3, sizeof(s_trianglevert_t));
+
+				for (k = 0; k < pmesh[j].numtris * 3; k++)
+				{
+					remapped[k] = model[i]->pmesh[j]->triangle[0][k];
+					remapped[k].normindex = normmap[remapped[k].normindex];
+				}
+
+				numCmdBytes = BuildTris((s_trianglevert_t (*)[3])remapped, model[i]->pmesh[j], &pCmdSrc);
+			}
 
 			pmesh[j].triindex	= (pData - pStart);
 			memcpy( pData, pCmdSrc, numCmdBytes );
@@ -662,6 +840,21 @@ void WriteModel( )
 			total_tris += pmesh[j].numtris;
 			model_tris += pmesh[j].numtris;
 			total_strips += numcommandnodes;
+		}
+
+		if (reused_payload)
+		{
+			g_reused_model_payloads++;
+			g_reused_model_payload_bytes += reuse->data_length;
+			SizeReport_AddModel( model[i]->name, model_start, pData - model_start, model[i]->numverts, model[i]->numnorms, model[i]->nummesh, model_tris );
+			printf("reused    %6d bytes (%d vertices, %d normals, %d tris)\n", reuse->data_length, model[i]->numverts, model[i]->numnorms, model_tris);
+			cur = pData;
+			continue;
+		}
+
+		if (reuse_model_payloads)
+		{
+			AddReusableModelPayload(model[i], &pmodel[i], pmesh, pData - payload_start, numnorms_per_mesh);
 		}
 		SizeReport_AddModel( model[i]->name, model_start, pData - model_start, model[i]->numverts, model[i]->numnorms, model[i]->nummesh, model_tris );
 		printf("mesh      %6ld bytes (%d tris, %d strips)\n", (long)(pData - cur), total_tris, total_strips);
