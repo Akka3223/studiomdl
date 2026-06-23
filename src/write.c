@@ -20,6 +20,149 @@ byte *pStart;
 studiohdr_t *phdr;
 studioseqhdr_t *pseqhdr;
 
+#define MAX_SIZE_REPORT_MODELS MAXSTUDIOMODELS_TOTAL
+
+typedef struct
+{
+	const char *name;
+	byte *start;
+	int length;
+	int numverts;
+	int numnorms;
+	int nummesh;
+	int numtris;
+} sizereport_model_t;
+
+static sizereport_model_t g_sizereport_models[MAX_SIZE_REPORT_MODELS];
+static int g_sizereport_num_models;
+static int g_sizereport_bones;
+static int g_sizereport_sequences;
+static int g_sizereport_models_bytes;
+static int g_sizereport_textures;
+static int g_sizereport_external_textures;
+static int g_sizereport_seqgroups;
+
+static void SizeReport_Reset( void )
+{
+	g_sizereport_num_models = 0;
+	g_sizereport_bones = 0;
+	g_sizereport_sequences = 0;
+	g_sizereport_models_bytes = 0;
+	g_sizereport_textures = 0;
+	g_sizereport_external_textures = 0;
+	g_sizereport_seqgroups = 0;
+}
+
+static void SizeReport_AddModel( const char *name, byte *start, int length, int numverts, int numnorms, int nummesh, int numtris )
+{
+	if (g_sizereport_num_models >= MAX_SIZE_REPORT_MODELS)
+	{
+		return;
+	}
+
+	g_sizereport_models[g_sizereport_num_models].name = name;
+	g_sizereport_models[g_sizereport_num_models].start = start;
+	g_sizereport_models[g_sizereport_num_models].length = length;
+	g_sizereport_models[g_sizereport_num_models].numverts = numverts;
+	g_sizereport_models[g_sizereport_num_models].numnorms = numnorms;
+	g_sizereport_models[g_sizereport_num_models].nummesh = nummesh;
+	g_sizereport_models[g_sizereport_num_models].numtris = numtris;
+	g_sizereport_num_models++;
+}
+
+static int SizeReport_TextureSavings( void )
+{
+	int i, j;
+	int saved = 0;
+
+	for (i = 0; i < numtextures; i++)
+	{
+		for (j = 0; j < i; j++)
+		{
+			if (texture[i].size == texture[j].size
+				&& texture[i].skinwidth == texture[j].skinwidth
+				&& texture[i].skinheight == texture[j].skinheight
+				&& texture[i].pdata
+				&& texture[j].pdata
+				&& memcmp(texture[i].pdata, texture[j].pdata, texture[i].size) == 0)
+			{
+				saved += texture[i].size;
+				break;
+			}
+		}
+	}
+
+	return saved;
+}
+
+static int SizeReport_ModelSavings( void )
+{
+	int i, j;
+	int saved = 0;
+
+	for (i = 0; i < g_sizereport_num_models; i++)
+	{
+		for (j = 0; j < i; j++)
+		{
+			if (g_sizereport_models[i].length == g_sizereport_models[j].length
+				&& g_sizereport_models[i].length > 0
+				&& !strcmp(g_sizereport_models[i].name, g_sizereport_models[j].name)
+				&& g_sizereport_models[i].numverts == g_sizereport_models[j].numverts
+				&& g_sizereport_models[i].numnorms == g_sizereport_models[j].numnorms
+				&& g_sizereport_models[i].nummesh == g_sizereport_models[j].nummesh
+				&& g_sizereport_models[i].numtris == g_sizereport_models[j].numtris)
+			{
+				saved += g_sizereport_models[i].length;
+				break;
+			}
+		}
+	}
+
+	return saved;
+}
+
+static void SizeReport_Print( int main_total )
+{
+	int i;
+	int texture_saved;
+	int model_saved;
+	int saved;
+
+	if (!size_report)
+	{
+		return;
+	}
+
+	texture_saved = SizeReport_TextureSavings();
+	model_saved = SizeReport_ModelSavings();
+	saved = texture_saved + model_saved;
+
+	printf("---------------------\n");
+	printf("size report:\n");
+	printf("  bones      %8d bytes\n", g_sizereport_bones);
+	printf("  sequences  %8d bytes\n", g_sizereport_sequences);
+	printf("  models     %8d bytes\n", g_sizereport_models_bytes);
+	printf("  textures   %8d bytes%s\n", split_textures ? g_sizereport_external_textures : g_sizereport_textures, split_textures ? " (external)" : "");
+	printf("  seqgroups  %8d bytes\n", g_sizereport_seqgroups);
+	printf("  main total %8d bytes\n", main_total);
+
+	printf("  model entries:\n");
+	for (i = 0; i < g_sizereport_num_models; i++)
+	{
+		printf("    %-32s %8d bytes (%d verts, %d normals, %d meshes, %d tris)\n",
+			g_sizereport_models[i].name,
+			g_sizereport_models[i].length,
+			g_sizereport_models[i].numverts,
+			g_sizereport_models[i].numnorms,
+			g_sizereport_models[i].nummesh,
+			g_sizereport_models[i].numtris);
+	}
+
+	printf("  duplicate texture payload savings: %d bytes\n", texture_saved);
+	printf("  duplicate model payload savings:   %d bytes (same source-name candidates)\n", model_saved);
+	printf("Size Saved: %d bytes (%.2f KiB)\n", saved, saved / 1024.0f);
+}
+
 #define ALIGN( a ) a = (byte *)(((uintptr_t)((byte *)a + 3)) & ~(uintptr_t)3)
 void WriteBoneInfo( )
 {
@@ -385,10 +528,13 @@ void WriteModel( )
 	cur = pData;
 	for (i = 0; i < nummodels; i++)
 	{
+		byte *model_start;
 		int normmap[MAXSTUDIOVERTS];
 		int normimap[MAXSTUDIOVERTS];
 		int n = 0;
+		int model_tris = 0;
 
+		model_start = pData;
 		strcpy( pmodel[i].name, model[i]->name );
 
 		// save bbox info
@@ -484,8 +630,10 @@ void WriteModel( )
 			pData += numCmdBytes;
 			ALIGN( pData );
 			total_tris += pmesh[j].numtris;
+			model_tris += pmesh[j].numtris;
 			total_strips += numcommandnodes;
 		}
+		SizeReport_AddModel( model[i]->name, model_start, pData - model_start, model[i]->numverts, model[i]->numnorms, model[i]->nummesh, model_tris );
 		printf("mesh      %6ld bytes (%d tris, %d strips)\n", (long)(pData - cur), total_tris, total_strips);
 		cur = pData;
 	}
@@ -524,6 +672,8 @@ void WriteFile (void)
 	int			total = 0;
 	int			i;
 
+	SizeReport_Reset();
+
 	pStart = kalloc( 1, FILEBUFFER );
 
 	StripExtension (outname);
@@ -552,6 +702,7 @@ void WriteFile (void)
 		strcpy( pseqhdr->name, sequencegroup[i].name );
 		pseqhdr->length = pData - pStart;
 		CheckGoldSrcResourceSize( groupname, pseqhdr->length );
+		g_sizereport_seqgroups += pseqhdr->length;
 
 		printf("total     %6d\n", pseqhdr->length );
 
@@ -582,6 +733,7 @@ void WriteFile (void)
 
 		phdr->length = pData - pStart;
 		CheckGoldSrcResourceSize( texname, phdr->length );
+		g_sizereport_external_textures = phdr->length;
 		printf("textures  %6d bytes\n", phdr->length );
 
 		SafeWrite( modelouthandle, pStart, phdr->length );
@@ -616,6 +768,7 @@ void WriteFile (void)
 
 	WriteBoneInfo( );
 	CheckFileBuffer( "bone data" );
+	g_sizereport_bones = pData - pStart - total;
 	printf("bones     %6d bytes (%d)\n", pData - pStart - total, numbones );
 	total = pData - pStart;
 
@@ -624,11 +777,13 @@ void WriteFile (void)
 
 	WriteSequenceInfo( );
 	CheckFileBuffer( "sequence info" );
+	g_sizereport_sequences = pData - pStart - total;
 	printf("sequences %6d bytes (%d frames) [%d:%02d]\n", pData - pStart - total, totalframes, (int)totalseconds / 60, (int)totalseconds % 60 );
 	total  = pData - pStart;
 
 	WriteModel( );
 	CheckFileBuffer( "model data" );
+	g_sizereport_models_bytes = pData - pStart - total;
 	printf("models    %6d bytes\n", pData - pStart - total );
 	total  = pData - pStart;
 
@@ -636,6 +791,7 @@ void WriteFile (void)
 	{
 		WriteTextures( );
 		CheckFileBuffer( "texture data" );
+		g_sizereport_textures = pData - pStart - total;
 		printf("textures  %6d bytes\n", pData - pStart - total );
 	}
 
@@ -643,6 +799,7 @@ void WriteFile (void)
 	CheckGoldSrcResourceSize( outname, phdr->length );
 
 	printf("total     %6d\n", phdr->length );
+	SizeReport_Print( phdr->length );
 
 	printf ("writing %s:\n", outname);
 	modelouthandle = SafeOpenWrite (outname);

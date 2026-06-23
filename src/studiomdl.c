@@ -3265,16 +3265,21 @@ int main (int argc, char **argv)
 	flip_triangles = 1;
 	maxseqgroupsize = 1024 * 1024;
 	keep_all_bones = 0;
+	size_report = 0;
 
 	normal_blend = cos( 2.0 * (Q_PI / 180.0));
 
 	texgamma = 1.8;
 
 	if (argc == 1)
-		Error("usage: studiomdl <flags>\n [-t texture]\n -r(tag reversed)\n -n(tag bad normals)\n -f(flip all triangles)\n [-a normal_blend_angle]\n -h(dump hboxes)\n -i(ignore warnings)\n -b(keep all bones)\n [-g max_sequencegroup_size(K)]\n file.qc");
+		Error("usage: studiomdl <flags>\n [-t texture]\n -r(tag reversed)\n -n(tag bad normals)\n -f(flip all triangles)\n [-a normal_blend_angle]\n -h(dump hboxes)\n -i(ignore warnings)\n -b(keep all bones)\n -sizereport\n [-g max_sequencegroup_size(K)]\n file.qc");
 
 	for (i = 1; i < argc - 1; i++) {
 		if (argv[i][0] == '-') {
+			if (!strcmp(argv[i], "-sizereport")) {
+				size_report = 1;
+				continue;
+			}
 			switch( argv[i][1] ) {
 			case 't':
 				i++;

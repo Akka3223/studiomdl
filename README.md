@@ -89,6 +89,7 @@ Useful options:
 -r              tag reversed
 -n              tag bad normals
 -t <texture>    default/replacement texture
+-sizereport     print section sizes and duplicate payload savings
 ```
 
 QC/SMD files should use LF line endings.
@@ -187,6 +188,14 @@ bone merge: kept 144 bones from 1 reference model(s) (keep all bones enabled)
 ```
 
 If the compiler refuses to write an output model, read the first error above `Compiling ... finished`. This fork tries to fail before replacing the old `.mdl`, so a stale or missing output file usually means the new build was rejected on purpose.
+
+Use `-sizereport` to print per-section byte totals, per-model byte totals, and duplicate payload estimates:
+
+```text
+Size Saved: 123456 bytes (120.56 KiB)
+```
+
+The first version is report-only. It estimates savings from duplicate texture payloads and same-source model payload candidates without changing the generated MDL.
 
 ## Troubleshooting
 

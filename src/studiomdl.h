@@ -36,6 +36,7 @@ EXTERN	int			maxseqgroupsize;
 EXTERN	int			split_textures;
 EXTERN	int			clip_texcoords;
 EXTERN  qboolean		keep_all_bones;
+EXTERN  qboolean		size_report;
 
 #define ROLL	2
 #define PITCH	0
