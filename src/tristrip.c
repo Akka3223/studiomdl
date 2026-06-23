@@ -29,42 +29,182 @@ int		neighboredge[MAXSTUDIOTRIANGLES][3];
 s_trianglevert_t (*triangles)[3];
 s_mesh_t *pmesh;
 
-void FindNeighbor (int starttri, int startv)
+typedef struct
 {
-	s_trianglevert_t			m1, m2;
-	int			j;
-	s_trianglevert_t	*last, *check;
-	int			k;
+	s_trianglevert_t a;
+	s_trianglevert_t b;
+	int tri;
+	int edge;
+	int next;
+} edgehash_t;
 
-	// used[starttri] |= (1 << startv);
+static edgehash_t *edgehash_edges;
+static int *edgehash_buckets;
+static int *edgehash_bucket_tails;
+static int edgehash_bucket_count;
+static int edgehash_num_edges;
 
-	last = &triangles[starttri][0];
+static unsigned EdgeHashVert( const s_trianglevert_t *v )
+{
+	unsigned h;
 
-	m1 = last[(startv+1)%3];
-	m2 = last[(startv+0)%3];
+	h = (unsigned)v->vertindex * 73856093u;
+	h ^= (unsigned)v->normindex * 19349663u;
+	h ^= (unsigned)v->s * 83492791u;
+	h ^= (unsigned)v->t * 2654435761u;
+	return h;
+}
 
-	for (j=starttri+1, check=&triangles[starttri+1][0] ; j<pmesh->numtris ; j++, check += 3)
+static unsigned EdgeHashPair( const s_trianglevert_t *a, const s_trianglevert_t *b )
+{
+	return EdgeHashVert(a) ^ (EdgeHashVert(b) * 16777619u);
+}
+
+static int EdgeHashEqual( const s_trianglevert_t *a, const s_trianglevert_t *b, const s_trianglevert_t *c, const s_trianglevert_t *d )
+{
+	return memcmp(a, c, sizeof(*a)) == 0 && memcmp(b, d, sizeof(*b)) == 0;
+}
+
+static void EdgeHash_Free( void )
+{
+	free(edgehash_edges);
+	free(edgehash_buckets);
+	free(edgehash_bucket_tails);
+	edgehash_edges = NULL;
+	edgehash_buckets = NULL;
+	edgehash_bucket_tails = NULL;
+	edgehash_bucket_count = 0;
+	edgehash_num_edges = 0;
+}
+
+static void EdgeHash_Init( int numtris )
+{
+	int i;
+
+	EdgeHash_Free();
+
+	edgehash_bucket_count = 1;
+	while (edgehash_bucket_count < numtris * 6)
 	{
-		if (used[j] == 7)
-			continue;
-		for (k=0 ; k<3 ; k++)
+		edgehash_bucket_count <<= 1;
+	}
+
+	edgehash_edges = calloc(numtris * 3, sizeof(*edgehash_edges));
+	edgehash_buckets = malloc(edgehash_bucket_count * sizeof(*edgehash_buckets));
+	edgehash_bucket_tails = malloc(edgehash_bucket_count * sizeof(*edgehash_bucket_tails));
+	if (!edgehash_edges || !edgehash_buckets || !edgehash_bucket_tails)
+	{
+		Error("out of memory building triangle edge hash\n");
+	}
+
+	for (i = 0; i < edgehash_bucket_count; i++)
+	{
+		edgehash_buckets[i] = -1;
+		edgehash_bucket_tails[i] = -1;
+	}
+}
+
+static void EdgeHash_Insert( int tri, int edge )
+{
+	s_trianglevert_t *verts;
+	unsigned bucket;
+	edgehash_t *entry;
+
+	verts = &triangles[tri][0];
+	bucket = EdgeHashPair(&verts[edge], &verts[(edge + 1) % 3]) & (edgehash_bucket_count - 1);
+	entry = &edgehash_edges[edgehash_num_edges++];
+	entry->a = verts[edge];
+	entry->b = verts[(edge + 1) % 3];
+	entry->tri = tri;
+	entry->edge = edge;
+	entry->next = -1;
+
+	if (edgehash_bucket_tails[bucket] == -1)
+	{
+		edgehash_buckets[bucket] = edgehash_num_edges - 1;
+	}
+	else
+	{
+		edgehash_edges[edgehash_bucket_tails[bucket]].next = edgehash_num_edges - 1;
+	}
+	edgehash_bucket_tails[bucket] = edgehash_num_edges - 1;
+}
+
+static int EdgeHash_FindReverse( int starttri, int startv, int *outtri, int *outedge )
+{
+	s_trianglevert_t *verts;
+	s_trianglevert_t *m1;
+	s_trianglevert_t *m2;
+	unsigned bucket;
+	int edge_index;
+
+	verts = &triangles[starttri][0];
+	m1 = &verts[(startv + 1) % 3];
+	m2 = &verts[startv];
+	bucket = EdgeHashPair(m1, m2) & (edgehash_bucket_count - 1);
+
+	for (edge_index = edgehash_buckets[bucket]; edge_index != -1; edge_index = edgehash_edges[edge_index].next)
+	{
+		edgehash_t *entry = &edgehash_edges[edge_index];
+
+		if (entry->tri <= starttri)
 		{
-			if (memcmp(&check[k],&m1,sizeof(m1)))
-				continue;
-			if (memcmp(&check[ (k+1)%3 ],&m2,sizeof(m2)))
-				continue;
-
-			neighbortri[starttri][startv] = j;
-			neighboredge[starttri][startv] = k;
-
-			neighbortri[j][k] = starttri;
-			neighboredge[j][k] = startv;
-
-			used[starttri] |= (1 << startv);
-			used[j] |= (1 << k);
-			return;
+			continue;
+		}
+		if (used[entry->tri] == 7)
+		{
+			continue;
+		}
+		if (EdgeHashEqual(&entry->a, &entry->b, m1, m2))
+		{
+			*outtri = entry->tri;
+			*outedge = entry->edge;
+			return 1;
 		}
 	}
+
+	return 0;
+}
+
+static void BuildNeighborHash( void )
+{
+	int i, k;
+
+	EdgeHash_Init(pmesh->numtris);
+
+	for (i = 0; i < pmesh->numtris; i++)
+	{
+		for (k = 0; k < 3; k++)
+		{
+			EdgeHash_Insert(i, k);
+		}
+	}
+
+	for (i = 0; i < pmesh->numtris; i++)
+	{
+		for (k = 0; k < 3; k++)
+		{
+			int j;
+			int edge;
+
+			if (used[i] & (1 << k))
+				continue;
+
+			if (EdgeHash_FindReverse(i, k, &j, &edge))
+			{
+				neighbortri[i][k] = j;
+				neighboredge[i][k] = edge;
+
+				neighbortri[j][edge] = i;
+				neighboredge[j][edge] = k;
+
+				used[i] |= (1 << k);
+				used[j] |= (1 << edge);
+			}
+		}
+	}
+
+	EdgeHash_Free();
 }
 
 int	StripLength (int starttri, int startv)
@@ -191,18 +331,7 @@ int BuildTris (s_trianglevert_t (*x)[3], s_mesh_t *y, byte **ppdata )
 		peak[i] = pmesh->numtris;
 	}
 
-	// printf("finding neighbors\n");
-	for (i=0 ; i<pmesh->numtris; i++)
-	{
-		for (k = 0; k < 3; k++)
-		{
-			if (used[i] & (1 << k))
-				continue;
-
-			FindNeighbor( i, k );
-		}
-		// printf("%d", used[i] );
-	}
+	BuildNeighborHash();
 	// printf("\n");
 
 	//
