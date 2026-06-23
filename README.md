@@ -159,6 +159,7 @@ MAXSTUDIOVERTS       4096 per submodel
 MAXSTUDIOTRIANGLES   32768 per model
 MAXSTUDIOSKINS       256
 MAXSTUDIOSRCBONES    512 source bones
+texture dimensions   1024 x 1024
 ```
 
 Important runtime caveats:

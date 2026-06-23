@@ -1461,6 +1461,7 @@ void ResizeTexture( s_texture_t *ptexture )
 	int		i, j, s, t;
     byte	*pdest;
 	int		srcadjwidth;
+	int		max_texture_size;
 
 // make the width a multiple of 4; some hardware requires this, and it ensures
 // dword alignment for each scan
@@ -1476,10 +1477,17 @@ void ResizeTexture( s_texture_t *ptexture )
 		((ptexture->skinwidth * ptexture->skinheight) / (float)(ptexture->srcwidth * ptexture->srcheight)) * 100.0,
 		ptexture->size );
 
-	if (ptexture->size > 1024 * 1024)
+	if (ptexture->skinwidth > 1024 || ptexture->skinheight > 1024)
 	{
 		printf("%.0f %.0f %.0f %.0f\n", ptexture->min_s, ptexture->max_s, ptexture->min_t, ptexture->max_t );
-		Error("texture too large\n");
+		Error("texture dimensions too large, %d x %d; max is 1024 x 1024\n", ptexture->skinwidth, ptexture->skinheight);
+	}
+
+	max_texture_size = 1024 * 1024 + 256 * 3;
+	if (ptexture->size > max_texture_size)
+	{
+		printf("%.0f %.0f %.0f %.0f\n", ptexture->min_s, ptexture->max_s, ptexture->min_t, ptexture->max_t );
+		Error("texture data too large, %d bytes; max is %d bytes\n", ptexture->size, max_texture_size);
 	}
 	pdest = malloc( ptexture->size );
 	ptexture->pdata = pdest;
