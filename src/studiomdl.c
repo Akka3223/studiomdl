@@ -1210,11 +1210,21 @@ s_trianglevert_t *lookup_triangle( s_mesh_t *pmesh, int index )
 int lookup_normal( s_model_t *pmodel, s_normal_t *pnormal )
 {
 	int i;
+
+	i = pmodel->last_normal;
+	if (i >= 0 && i < pmodel->numnorms
+		&& DotProduct( pmodel->normal[i].org, pnormal->org ) > normal_blend
+		&& pmodel->normal[i].bone == pnormal->bone
+		&& pmodel->normal[i].skinref == pnormal->skinref) {
+		return i;
+	}
+
 	for (i = 0; i < pmodel->numnorms; i++) {
 		// if (VectorCompare( pmodel->normal[i].org, pnormal->org )
 		if (DotProduct( pmodel->normal[i].org, pnormal->org ) > normal_blend
 			&& pmodel->normal[i].bone == pnormal->bone
 			&& pmodel->normal[i].skinref == pnormal->skinref) {
+			pmodel->last_normal = i;
 			return i;
 		}
 	}
@@ -1225,6 +1235,7 @@ int lookup_normal( s_model_t *pmodel, s_normal_t *pnormal )
 	pmodel->normal[i].bone = pnormal->bone;
 	pmodel->normal[i].skinref = pnormal->skinref;
 	pmodel->numnorms = i + 1;
+	pmodel->last_normal = i;
 	return i;
 }
 
@@ -1238,9 +1249,17 @@ int lookup_vertex( s_model_t *pmodel, s_vertex_t *pv )
 	pv->org[1] = (int)(pv->org[1] * 100) / 100.0;
 	pv->org[2] = (int)(pv->org[2] * 100) / 100.0;
 
+	i = pmodel->last_vertex;
+	if (i >= 0 && i < pmodel->numverts
+		&& VectorCompare( pmodel->vert[i].org, pv->org )
+		&& pmodel->vert[i].bone == pv->bone) {
+		return i;
+	}
+
 	for (i = 0; i < pmodel->numverts; i++) {
 		if (VectorCompare( pmodel->vert[i].org, pv->org )
 			&& pmodel->vert[i].bone == pv->bone) {
+			pmodel->last_vertex = i;
 			return i;
 		}
 	}
@@ -1250,6 +1269,7 @@ int lookup_vertex( s_model_t *pmodel, s_vertex_t *pv )
 	VectorCopy( pv->org, pmodel->vert[i].org );
 	pmodel->vert[i].bone = pv->bone;
 	pmodel->numverts = i + 1;
+	pmodel->last_vertex = i;
 	return i;
 }
 
@@ -2142,6 +2162,8 @@ void Option_Studio( )
 
 	model[nummodels] = kalloc( 1, sizeof( s_model_t ) );
 	bodypart[numbodyparts].pmodel[bodypart[numbodyparts].nummodels] = model[nummodels];
+	model[nummodels]->last_vertex = -1;
+	model[nummodels]->last_normal = -1;
 
 	strcpyn( model[nummodels]->name, token );
 

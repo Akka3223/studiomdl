@@ -327,9 +327,11 @@ typedef struct s_model_s
 
 	int numverts;
 	s_vertex_t vert[MAXSTUDIOVERTS];
+	int last_vertex;
 
 	int numnorms;
 	s_normal_t normal[MAXSTUDIOVERTS];
+	int last_normal;
 
 	int nummesh;
 	s_mesh_t *pmesh[MAXSTUDIOMESHES];
