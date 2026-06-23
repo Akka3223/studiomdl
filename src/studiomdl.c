@@ -30,6 +30,18 @@ void clip_rotations( vec3_t rot );
 
 #define strcpyn( a, b ) strncpy( a, b, sizeof( a ) )
 
+typedef struct
+{
+	char name[64];
+	float scale;
+	int flip;
+	s_model_t *model;
+} studio_cache_t;
+
+static studio_cache_t studio_cache[MAXSTUDIOMODELS_TOTAL];
+static int num_studio_cache;
+static int num_studio_cache_hits;
+
 int k_memtotal;
 void *kalloc( int num, int size )
 {
@@ -37,6 +49,81 @@ void *kalloc( int num, int size )
 	// printf( "%d ", num * size );
 	k_memtotal += num * size;
 	return calloc( num, size );
+}
+
+static void CopyStudioModel( s_model_t *dst, s_model_t *src )
+{
+	int i;
+
+	memcpy(dst, src, sizeof(*dst));
+	dst->last_vertex = -1;
+	dst->last_normal = -1;
+
+	for (i = 0; i < src->nummesh; i++)
+	{
+		dst->pmesh[i] = kalloc(1, sizeof(s_mesh_t));
+		memcpy(dst->pmesh[i], src->pmesh[i], sizeof(s_mesh_t));
+		if (src->pmesh[i]->alloctris > 0)
+		{
+			dst->pmesh[i]->triangle = kalloc(src->pmesh[i]->alloctris, sizeof(*src->pmesh[i]->triangle));
+			memcpy(dst->pmesh[i]->triangle, src->pmesh[i]->triangle, src->pmesh[i]->alloctris * sizeof(*src->pmesh[i]->triangle));
+		}
+	}
+
+	for (i = 0; i < MAXSTUDIOTRIANGLES; i++)
+	{
+		dst->trimesh[i] = NULL;
+	}
+
+	for (i = 0; i < MAXSTUDIOTRIANGLES; i++)
+	{
+		if (src->trimesh[i])
+		{
+			int meshindex;
+
+			for (meshindex = 0; meshindex < src->nummesh; meshindex++)
+			{
+				if (src->trimesh[i] == src->pmesh[meshindex])
+				{
+					dst->trimesh[i] = dst->pmesh[meshindex];
+					break;
+				}
+			}
+		}
+	}
+
+	dst->next = NULL;
+}
+
+static s_model_t *FindStudioCache( const char *name, float scale, int flip )
+{
+	int i;
+
+	for (i = 0; i < num_studio_cache; i++)
+	{
+		if (studio_cache[i].flip == flip
+			&& studio_cache[i].scale == scale
+			&& !strcmp(studio_cache[i].name, name))
+		{
+			return studio_cache[i].model;
+		}
+	}
+
+	return NULL;
+}
+
+static void AddStudioCache( s_model_t *pmodel, float scale, int flip )
+{
+	if (num_studio_cache >= MAXSTUDIOMODELS_TOTAL)
+	{
+		return;
+	}
+
+	strcpyn(studio_cache[num_studio_cache].name, pmodel->name);
+	studio_cache[num_studio_cache].scale = scale;
+	studio_cache[num_studio_cache].flip = flip;
+	studio_cache[num_studio_cache].model = pmodel;
+	num_studio_cache++;
 }
 
 void kmemset( void *ptr, int value, int size )
@@ -2163,6 +2250,9 @@ void Check_BodyModelSlot( const char *command )
 
 void Option_Studio( )
 {
+	char studioname[64];
+	s_model_t *cached;
+
 	if (!GetToken (false)) return;
 
 	Check_BodyModelSlot( "studio" );
@@ -2172,7 +2262,8 @@ void Option_Studio( )
 	model[nummodels]->last_vertex = -1;
 	model[nummodels]->last_normal = -1;
 
-	strcpyn( model[nummodels]->name, token );
+	strcpyn( studioname, token );
+	strcpyn( model[nummodels]->name, studioname );
 
 	flip_triangles = 1;
 
@@ -2192,7 +2283,18 @@ void Option_Studio( )
 		}
 	}
 
-	Grab_Studio( model[nummodels] );
+	cached = FindStudioCache(studioname, scale_up, flip_triangles);
+	if (cached)
+	{
+		CopyStudioModel(model[nummodels], cached);
+		strcpyn(model[nummodels]->name, studioname);
+		num_studio_cache_hits++;
+	}
+	else
+	{
+		Grab_Studio( model[nummodels] );
+		AddStudioCache(model[nummodels], scale_up, flip_triangles);
+	}
 
 	bodypart[numbodyparts].nummodels++;
 	nummodels++;
@@ -3385,6 +3487,10 @@ int main (int argc, char **argv)
 	ParseScript ();
 	SetSkinValues ();
 	SimplifyModel ();
+	if (num_studio_cache_hits > 0)
+	{
+		printf("studio cache: reused %d parsed SMD model(s)\n", num_studio_cache_hits);
+	}
 	WriteFile ();
 
 	return 0;
