@@ -673,6 +673,7 @@ void WriteModel( )
 
 #define FILEBUFFER (64 * 1024 * 1024)
 #define STUDIOMDL_OUTPUT_LIMIT (32 * 1024 * 1024)
+#define STUDIOMDL_HUNK_WARNING_SIZE (20 * 1024 * 1024)
 
 void CheckFileBuffer( const char *section )
 {
@@ -692,6 +693,13 @@ void CheckOutputResourceSize( const char *filename, int length )
 			filename,
 			length,
 			STUDIOMDL_OUTPUT_LIMIT);
+	}
+
+	if (length >= STUDIOMDL_HUNK_WARNING_SIZE)
+	{
+		printf("WARNING: %s is %d bytes; large cached MDLs can fail at runtime with Cache_TryAlloc if the client/server hunk has less contiguous free space\n",
+			filename,
+			length);
 	}
 }
 

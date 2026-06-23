@@ -169,7 +169,8 @@ Important runtime caveats:
 
 - Viewmodel body is still byte-sized in the normal GoldSrc path, so practical smooth body values are `0..255`.
 - Stock GoldSrc client/server studio paths are safest at `128` bones. This compiler can emit up to `256`, but models above `128` are experimental unless runtime support is patched and tested.
-- This compiler can emit each `.mdl`, `T.mdl`, and sequence group file up to `32 MiB`. Stock GoldSrc download/client paths may still be safer below `16 MiB`, so treat models above that as runtime tests, not guaranteed deploy-safe assets.
+- This compiler can emit each `.mdl`, `T.mdl`, and sequence group file up to `32 MiB`. That is not the same as a guaranteed runtime-safe size: GoldSrc caches studio models through the hunk/cache allocator, and one large contiguous allocation can fail with `Cache_TryAlloc: <size> is greater then free hunk`.
+- In current testing, an approximately `18.5 MB` main `.mdl` loaded, while an approximately `27.5 MB` main `.mdl` hit the hunk/cache failure. Treat files above roughly `20 MB` as a danger zone unless tested on your target client/server setup.
 - Raising compiler limits does not raise client precache limits or stock network field widths.
 
 ## Diagnostics
@@ -224,7 +225,7 @@ Use `base 1` on the bodygroups that are meant to switch together. Without an exp
 
 The compiler can emit up to `256` bones, but stock GoldSrc is safest at `128`. Use the bone budget report to find duplicate helper chains, then remove, merge, bake, or rename bones where possible.
 
-### Model is near the runtime-safe size limit
+### Model is near the hunk/cache danger zone
 
 Try these first:
 
