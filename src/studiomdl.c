@@ -2079,6 +2079,25 @@ int Option_Blank( )
 }
 
 
+void Option_BodygroupBase( )
+{
+	int base;
+
+	if (!GetToken(false))
+	{
+		Error("bodygroup \"%s\" is missing base value\n", bodypart[numbodyparts].name);
+	}
+
+	base = atoi(token);
+	if (base <= 0)
+	{
+		Error("bodygroup \"%s\" has invalid base %d\n", bodypart[numbodyparts].name, base);
+	}
+
+	bodypart[numbodyparts].base = base;
+}
+
+
 void Cmd_Bodygroup( )
 {
 	int is_started = 0;
@@ -2106,6 +2125,8 @@ void Cmd_Bodygroup( )
 			Option_Studio( );
 		else if (stricmp("blank", token ) == 0)
 			Option_Blank( );
+		else if (stricmp("base", token ) == 0 || stricmp("bodybase", token ) == 0)
+			Option_BodygroupBase( );
 	} while (1);
 
 	numbodyparts++;

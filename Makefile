@@ -1,17 +1,30 @@
-OS:=$(shell uname)
-
 ifdef SystemRoot
-	SYSTEM=Windows
+	HOST_SYSTEM=Windows
 else ifdef SYSTEMROOT
-	SYSTEM=Windows
+	HOST_SYSTEM=Windows
 else
-	SYSTEM=Other
+	HOST_SYSTEM=Other
 endif
 
-ifeq ($(SYSTEM), Windows)
+ifeq ($(HOST_SYSTEM), Windows)
+	OS?=Windows
+else
+	OS?=$(shell uname)
+endif
+
+TARGET_SYSTEM?=$(HOST_SYSTEM)
+
+ifeq ($(TARGET_SYSTEM), Windows)
 	EXE=.exe
 	PLATFORM_DEFINES=-DSYSTEM_WIN32 -D_CONSOLE
 	PLATFORM_FLAGS=
+else
+	EXE=
+	PLATFORM_DEFINES=-DSYSTEM_POSIX -DHAVE_SYS_TIME_H -DHAVE_UNISTD_H -DHAVE_SYS_STAT_H -DHAVE_FCNTL_H -DHAVE_SYS_RESOURCE_H -D_strdup=strdup -D_strlwr=strlwr -D_strupr=strupr -Dstricmp=strcasecmp -D_unlink=unlink -D_open=open -D_read=read -D_close=close
+	PLATFORM_FLAGS=-pthread
+endif
+
+ifeq ($(HOST_SYSTEM), Windows)
 	RM=cmd /c del /F
 	RMR=cmd /c rd /S/Q
 	MKDIR=cmd /c md
@@ -20,9 +33,6 @@ ifeq ($(SYSTEM), Windows)
 	PATHSEP=$(strip $(PATHSEP2))
 	CMDSEP=&
 else
-	EXE=
-	PLATFORM_DEFINES=-DSYSTEM_POSIX -DHAVE_SYS_TIME_H -DHAVE_UNISTD_H -DHAVE_SYS_STAT_H -DHAVE_FCNTL_H -DHAVE_SYS_RESOURCE_H -D_strdup=strdup -D_strlwr=strlwr -D_strupr=strupr -Dstricmp=strcasecmp -D_unlink=unlink -D_open=open -D_read=read -D_close=close
-	PLATFORM_FLAGS=-pthread
 	RM=rm -f
 	RMR=rm -rf
 	MKDIR=mkdir -p
@@ -36,11 +46,12 @@ CC=gcc
 
 ARCH?=-m32
 USER_FLAGS=
-CFLAGS=-Wint-to-pointer-cast $(USER_FLAGS)
+CFLAGS=-std=gnu89 -Wint-to-pointer-cast -fcommon $(USER_FLAGS)
+LDLIBS=
 
 # Link math library on Linux
 ifeq ($(OS),Linux)
-	CFLAGS+=-lm
+	LDLIBS+=-lm
 endif
 
 ifeq ($(ARCH),-m32)
@@ -75,7 +86,7 @@ STUDIOMDL_DEFINES=-DSTUDIOMDL
 
 TARGETS?=studiomdl
 
-OPTS=$(ARCH) $(CFLAGS) $(PLATFORM_FLAGS)
+OPTS=$(ARCH) $(CFLAGS) $(PLATFORM_DEFINES) $(PLATFORM_FLAGS)
 
 STUDIOMDLDIRS=$(BUILD_DIR)$(PATHSEP)common
 
@@ -84,7 +95,7 @@ all : $(TARGETS)
 $(STUDIOMDLDIRS):
 	-$(MKDIR) $@
 $(BIN_DIR):
-	-$(MKDIR) -p $@
+	-$(MKDIR) $@
 
 studiomdl: $(BIN_DIR) $(STUDIOMDLDIRS) $(BIN_DIR)/studiomdl$(EXE)
 
@@ -94,16 +105,16 @@ studiomdl.log: $(COMMON_SOURCES) $(addprefix studiomdl$(PATHSEP), $(STUDIOMDL_SO
 	$(CPPCHECK) $(COMMON_DEFINES) $(STUDIOMDL_DEFINES) $(CPPCHECKFLAGS) studiomdl 2>$@
 
 $(BIN_DIR)/studiomdl$(EXE): $(STUDIOMDL_OBJECTS)
-	$(CC) $(OPTS) $(STUDIOMDL_OBJECTS) $(STUDIOMDL_COMMON_OBJECTS) -o $@
+	$(CC) $(OPTS) $(STUDIOMDL_OBJECTS) $(STUDIOMDL_COMMON_OBJECTS) -o $@ $(LDLIBS)
 
 $(BUILD_DIR)/%.o : src/%.c
 	$(CC) -c $(OPTS) $(COMMON_DEFINES) $(STUDIOMDL_DEFINES) $(INCLUDE_DIRS) $< -o $@
 
 clean:
-	-$(RMR) $(foreach target,$(TARGETS),$(BUILD_DIR)$(PATHSEP)$(target) )
+	-$(RMR) $(BUILD_DIR)
 
 distclean: clean
-	-$(RMR) $(foreach target,$(TARGETS),$(BIN_DIR)$(PATHSEP)$(target)$(EXE))
+	-$(RMR) $(BIN_DIR)
 
 install:
 	-$(CP) $(BIN_DIR)$(PATHSEP)studiomdl$(EXE) $(INSTALL_PATH)$(PATHSEP)studiomdl
